@@ -1,0 +1,864 @@
+<!DOCTYPE html>
+<!-- reproduction-fidele -->
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Comptabilité</title>
+<script src="donnees.js"></script>
+<style>
+:root{
+  --bg:#0a1628;--bg2:#0f2038;--panel:#12243d;--panel2:#183152;
+  --line:#24466f;--text:#e8f1ff;--muted:#9db7da;--accent:#2f81f7;
+  --ok:#2ea86a;--warn:#d8a23a;--danger:#d9534f;--input:#0c1b30;
+}
+*{box-sizing:border-box}
+body{margin:0;font-family:Segoe UI,Arial,sans-serif;background:var(--bg);color:var(--text);min-height:100vh}
+.app{display:flex;min-height:100vh}
+.sidebar{width:250px;background:#09172b;border-right:1px solid var(--line);padding:14px 10px;position:sticky;top:0;align-self:flex-start;min-height:100vh}
+.brand{font-size:20px;font-weight:700;padding:10px 10px 14px;border-bottom:1px solid var(--line);margin-bottom:10px}
+.brand small{display:block;font-size:12px;color:var(--muted);font-weight:400;margin-top:4px}
+.nav button{display:block;width:100%;text-align:left;background:transparent;color:var(--text);border:0;padding:10px 12px;border-radius:8px;cursor:pointer;margin:2px 0;font-size:14px}
+.nav button:hover{background:#162b48}
+.nav button.active{background:var(--accent);color:#fff}
+.main{flex:1;min-width:0;padding:18px}
+.topbar{display:flex;justify-content:space-between;gap:12px;align-items:center;margin-bottom:16px;flex-wrap:wrap}
+.topbar h1{margin:0;font-size:24px}
+.muted{color:var(--muted)}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;margin-bottom:16px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px}
+.card .label{color:var(--muted);font-size:12px}
+.card .value{font-size:24px;font-weight:700;margin-top:6px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px;margin-bottom:14px}
+.panel h2{margin:0 0 12px;font-size:18px}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:end}
+.field{display:flex;flex-direction:column;gap:4px;min-width:160px;flex:1}
+.field label{font-size:12px;color:var(--muted)}
+input,select,textarea{background:var(--input);color:var(--text);border:1px solid #2a4f7a;border-radius:6px;padding:9px 10px;font:inherit;width:100%}
+textarea{min-height:70px;resize:vertical}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th,td{padding:9px 8px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+th{color:#cfe2ff;background:#10243f;position:sticky;top:0}
+tr:hover td{background:#162c4a}
+.table-wrap{overflow:auto;max-height:52vh;border:1px solid var(--line);border-radius:8px}
+.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+button.btn{background:#214a78;color:#fff;border:0;border-radius:7px;padding:9px 14px;cursor:pointer;font:inherit}
+button.btn:hover{background:#2b5e97}
+button.primary{background:var(--accent)}
+button.primary:hover{background:#4a97ff}
+button.danger{background:#8f2f2f}
+button.success{background:#247a50}
+.pill{display:inline-block;padding:3px 8px;border-radius:999px;font-size:12px;background:#29486f}
+.pill.payee,.pill.Paye,.pill.Payée{background:#1f6b49}
+.pill.nonpayee{background:#7a4b1f}
+.hidden{display:none !important}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.three{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+@media (max-width:900px){.app{flex-direction:column}.sidebar{width:100%;min-height:auto;position:static;display:flex;overflow:auto;gap:6px;align-items:center}.nav{display:flex;gap:4px;overflow:auto}.nav button{white-space:nowrap}.two,.three{grid-template-columns:1fr}.table-wrap{max-height:none}}
+.notice{padding:10px 12px;border-radius:8px;background:#132b48;border:1px solid #2a4f7a;margin-bottom:12px}
+.right{margin-left:auto}
+.small{font-size:12px}
+@media print{.sidebar,.topbar .actions,.actions,.table-wrap{max-height:none !important;overflow:visible !important}body{background:#fff;color:#000}.panel,.card{background:#fff;color:#000;border-color:#ccc}th{background:#eee;color:#000}tr:hover td{background:transparent}button{display:none !important}}
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="sidebar">
+    <div class="brand">Comptabilité <small>Gestion web (données locales)</small></div>
+    <nav class="nav" id="nav"></nav>
+  </aside>
+  <main class="main">
+    <div class="topbar">
+      <div>
+        <h1 id="pageTitle">Tableau de bord</h1>
+        <div class="muted" id="pageSub">Vue d'ensemble</div>
+      </div>
+      <div class="actions" style="margin-top:0">
+        <button class="btn" id="btnPrint">Imprimer / CSV</button>
+        <button class="btn" id="btnExport">Exporter JSON</button>
+        <button class="btn" id="btnReset">Réinitialiser données</button>
+      </div>
+    </div>
+    <div id="view"></div>
+  </main>
+</div>
+<script>
+
+const DB_KEY = 'compta_db_v1';
+const MODULES = [
+  {id:'dashboard', label:'Tableau de bord'},
+  {id:'societe', label:'Société', table:'societe', single:true},
+  {id:'clients', label:'Clients', table:'clients'},
+  {id:'fournisseurs', label:'Fournisseurs', table:'fournisseurs'},
+  {id:'factures_vente', label:'Factures de vente', table:'factures_vente'},
+  {id:'factures_achat', label:"Factures d'achat", table:'factures_achat'},
+  {id:'devis', label:'Devis', table:'devis'},
+  {id:'ecritures', label:'Écritures', table:'ecritures'},
+  {id:'grand_livre', label:'Grand Livre'},
+  {id:'plan_comptable', label:'Plan comptable', table:'plan_comptable'},
+  {id:'comptes_bancaires', label:'Banque', table:'comptes_bancaires'},
+  {id:'mouvements_bancaires', label:'Mouvements bancaires', table:'mouvements_bancaires'},
+  {id:'salaries', label:'Salariés', table:'salaries'},
+  {id:'bulletins_paie', label:'Bulletins de paie', table:'bulletins_paie'},
+  {id:'immobilisations', label:'Immobilisations', table:'immobilisations'},
+  {id:'journaux', label:'Journaux', table:'journaux'},
+  {id:'declarations_tva', label:'Déclarations TVA', table:'declarations_tva'},
+  {id:'declarations_is', label:'Déclarations IS', table:'declarations_is'},
+  {id:'declarations_dps', label:'Déclarations DPS', table:'declarations_dps'},
+  {id:'declarations_tcl', label:'Déclarations TCL', table:'declarations_tcl'},
+  {id:'notes_frais', label:'Notes de frais', table:'notes_frais'},
+  {id:'bilan', label:'Bilan & Résultat'},
+  {id:'parametres', label:'Paramètres'},
+];
+const TABLE_META = {
+  societe:{title:'Configuration de la Société', cols:['nom','siret','adresse','code_postal','ville','telephone','email','tva_intra','capital','forme_juridique','exercice_debut','exercice_fin']},
+  clients:{title:'Gestion des Clients', cols:['code','nom','contact','telephone','email','adresse','ville','tva_intra','mode_paiement'], search:true},
+  fournisseurs:{title:'Gestion des Fournisseurs', cols:['code','nom','contact','telephone','email','adresse','ville','tva_intra'], search:true},
+  factures_vente:{title:'Factures de Vente', cols:['numero','client_id','date_facture','date_echeance','objet','ht','tva','ttc','statut'], search:true},
+  factures_achat:{title:"Factures d'Achat", cols:['numero','fournisseur_id','date_facture','date_echeance','objet','ht','tva','ttc','statut'], search:true},
+  devis:{title:'Devis', cols:['numero','client_id','date_devis','validite','objet','ht','tva','ttc','statut']},
+  ecritures:{title:'Écritures comptables', cols:['journal','date_ecriture','numero','compte','libelle','debit','credit','piece'], search:true},
+  plan_comptable:{title:'Plan comptable', cols:['numero','libelle','classe','type'], search:true},
+  comptes_bancaires:{title:'Comptes bancaires', cols:['nom','banque','iban','bic','solde']},
+  mouvements_bancaires:{title:'Mouvements bancaires', cols:['compte_id','date_mouvement','libelle','debit','credit','solde','rapprochement']},
+  salaries:{title:'Salariés', cols:['matricule','nom','prenom','poste','salaire_brut','date_entree']},
+  bulletins_paie:{title:'Bulletins de paie', cols:['salaried_id','salarie_id','mois','annee','salaire_brut','charges_salariales','net_a_payer','date_paiement']},
+  immobilisations:{title:'Immobilisations', cols:['libelle','compte_immobilisation','date_acquisition','valeur_acquisition','duree_annees','valeur_nette']},
+  journaux:{title:'Journaux comptables', cols:['code','libelle','type']},
+  declarations_tva:{title:'Déclarations TVA', cols:['periode','date_limite','tva_collectee','tva_deductible','tva_a_payer','credit_tva','statut','date_paiement','autoliquidation']},
+  declarations_is:{title:'Déclarations IS', cols:['periode','exercice','resultat_comptable','redressement','produits_extras','charges_indedudibles','benefit_imposable','taux_applique','impot_net','statut']},
+  declarations_dps:{title:'Déclarations DPS', cols:['periode','fournisseur_id','montant_ht','tva','montant_ttc','date_paiement','statut_declaré']},
+  declarations_tcl:{title:'Déclarations TCL', cols:['periode','ca_ttc','tcl_a_payer','date_limite','statut','date_paiement','numero_piece']},
+  notes_frais:{title:'Notes de frais', cols:['employe','date_frais','categorie','libelle','montant_ht','tva','ttc','justif','statut','date_remboursement']},
+};
+
+let DB = {};
+let currentModule = 'dashboard';
+let editingId = null;
+let filterText = '';
+let grandLivreCompte = '';
+
+function clone(x){ return JSON.parse(JSON.stringify(x)); }
+function $(id){ return document.getElementById(id); }
+function esc(s){ return String(s??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+function uid(list){ let m=0; (list||[]).forEach(r=>{const n=Number(r.id||0); if(n>m) m=n;}); return String(m+1); }
+function fmt(n){ const x=Number(n||0); return x.toLocaleString('fr-FR',{minimumFractionDigits:2, maximumFractionDigits:2}); }
+function today(){ return new Date().toISOString().slice(0,10); }
+
+async function loadDB(){
+  const raw = localStorage.getItem(DB_KEY);
+  if(raw){ try { DB = JSON.parse(raw); return; } catch(e){} }
+  // init depuis db.json via donnees.js / fetch
+  let base = null;
+  if(window.DONNEES){
+    let v = window.DONNEES['db.json'] || window.DONNEES['donnees/db.json'];
+    if(!v){
+      const k = Object.keys(window.DONNEES).find(x=>x.endsWith('db.json'));
+      if(k) v = window.DONNEES[k];
+    }
+    if(v){ try { base = (typeof v==='string') ? JSON.parse(v) : v; } catch(e){} }
+  }
+  if(!base){
+    try {
+      const r = await fetch('donnees/db.json'); if(r.ok) base = await r.json();
+    } catch(e){}
+  }
+  DB = base && typeof base==='object' ? base : {};
+  for(const m of MODULES){ if(m.table && !Array.isArray(DB[m.table])) DB[m.table]=[]; }
+  ['lignes_facture_vente','lignes_facture_achat','lignes_devis','declarations_tva','declarations_is','declarations_dps','declarations_tcl','notes_frais'].forEach(t=>{ if(!Array.isArray(DB[t])) DB[t]=[]; });
+  (DB.bulletins_paie||[]).forEach(b=>{
+    if(b.salarie_id && !b.salaried_id) b.salaried_id=b.salarie_id;
+    if(b.salaried_id && !b.salarie_id) b.salarie_id=b.salaried_id;
+  });
+  saveDB();
+}
+function saveDB(){ localStorage.setItem(DB_KEY, JSON.stringify(DB)); }
+
+function getList(table){ if(!Array.isArray(DB[table])) DB[table]=[]; return DB[table]; }
+function getById(table,id){ return getList(table).find(r=>String(r.id)===String(id)); }
+function nameOf(table,id,field){ const r=getById(table,id); return r ? (r.nom || r.numero || r.libelle || r.code || r.id) : ''; }
+
+function buildNav(){
+  const nav=$('nav'); nav.innerHTML='';
+  MODULES.forEach(m=>{
+    const b=document.createElement('button');
+    b.textContent=m.label; b.dataset.id=m.id;
+    b.className = m.id===currentModule?'active':'';
+    b.onclick=()=>{ currentModule=m.id; editingId=null; filterText=''; render(); };
+    nav.appendChild(b);
+  });
+}
+
+function render(){
+  buildNav();
+  const mod = MODULES.find(m=>m.id===currentModule) || MODULES[0];
+  $('pageTitle').textContent = mod.label;
+  $('pageSub').textContent = mod.table ? (TABLE_META[mod.table]?.title || mod.label) : "Vue d'ensemble de l'activité";
+  const v=$('view');
+  if(mod.id==='dashboard') return renderDashboard(v);
+  if(mod.id==='grand_livre') return renderGrandLivre(v);
+  if(mod.id==='bilan') return renderBilan(v);
+  if(mod.id==='parametres') return renderParametres(v);
+  if(mod.table) return renderModule(v, mod);
+  v.innerHTML='<div class="panel">Module non disponible.</div>';
+}
+
+function renderDashboard(v){
+  const fv=getList('factures_vente'), fa=getList('factures_achat');
+  const clients=getList('clients'), fours=getList('fournisseurs');
+  const ca = fv.reduce((s,r)=>s+Number(r.ttc||0),0);
+  const dep = fa.reduce((s,r)=>s+Number(r.ttc||0),0);
+  const impayes = fv.filter(r=>String(r.statut||'').toLowerCase().indexOf('pay')!==0 || String(r.statut||'').toLowerCase().indexOf('non')>=0)
+                    .filter(r=>String(r.statut||'').toLowerCase()!=='payée' && String(r.statut||'').toLowerCase()!=='payee');
+  const banque = getList('comptes_bancaires').reduce((s,r)=>s+Number(r.solde||0),0);
+  const recent = fv.slice().sort((a,b)=>String(b.date_facture||'').localeCompare(String(a.date_facture||''))).slice(0,6);
+  v.innerHTML = `
+    <div class="cards">
+      <div class="card"><div class="label">Chiffre d'affaires TTC</div><div class="value">${fmt(ca)} DT</div></div>
+      <div class="card"><div class="label">Dépenses TTC</div><div class="value">${fmt(dep)} DT</div></div>
+      <div class="card"><div class="label">Solde bancaire</div><div class="value">${fmt(banque)} DT</div></div>
+      <div class="card"><div class="label">Clients / Fournisseurs</div><div class="value">${clients.length} / ${fours.length}</div></div>
+    </div>
+    <div class="two">
+      <div class="panel"><h2>Dernières factures de vente</h2>
+        <div class="table-wrap"><table><thead><tr><th>N°</th><th>Client</th><th>Date</th><th>TTC</th><th>Statut</th></tr></thead>
+        <tbody>${recent.map(r=>`<tr><td>${esc(r.numero)}</td><td>${esc(nameOf('clients',r.client_id,'nom')||r.client_id)}</td><td>${esc(r.date_facture)}</td><td>${fmt(r.ttc)}</td><td>${pill(r.statut)}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">Aucune facture</td></tr>'}</tbody></table></div>
+      </div>
+      <div class="panel"><h2>Factures de vente non payées</h2>
+        <div class="table-wrap"><table><thead><tr><th>N°</th><th>Client</th><th>Échéance</th><th>TTC</th></tr></thead>
+        <tbody>${impayes.map(r=>`<tr><td>${esc(r.numero)}</td><td>${esc(nameOf('clients',r.client_id,'nom'))}</td><td>${esc(r.date_echeance)}</td><td>${fmt(r.ttc)}</td></tr>`).join('') || '<tr><td colspan="4" class="muted">Aucune facture impayée</td></tr>'}</tbody></table></div>
+      </div>
+    </div>
+    <div class="panel"><h2>Société</h2>${renderSocieteSummary()}</div>`;
+}
+
+function pill(statut){
+  const s=String(statut||'');
+  const cls=s.toLowerCase().includes('non')?'nonpayee':(s.toLowerCase().includes('pay')?'payee':'');
+  return `<span class="pill ${cls}">${esc(s||'-')}</span>`;
+}
+
+function renderSocieteSummary(){
+  const s=getList('societe')[0]||{};
+  return `<div class="three">
+    <div><div class="muted small">Nom</div><div>${esc(s.nom||'-')}</div></div>
+    <div><div class="muted small">SIRET</div><div>${esc(s.siret||'-')}</div></div>
+    <div><div class="muted small">Ville</div><div>${esc(s.ville||'-')}</div></div>
+    <div><div class="muted small">Email</div><div>${esc(s.email||'-')}</div></div>
+    <div><div class="muted small">TVA intra</div><div>${esc(s.tva_intra||'-')}</div></div>
+    <div><div class="muted small">Exercice</div><div>${esc(s.exercice_debut||'-')} → ${esc(s.exercice_fin||'-')}</div></div>
+  </div>`;
+}
+
+function renderGrandLivre(v){
+  const plan=getList('plan_comptable').slice().sort((a,b)=>String(a.numero||'').localeCompare(String(b.numero||'')));
+  const compte = grandLivreCompte || (plan[0] && plan[0].numero) || '';
+  const rows = getList('ecritures').filter(r=>String(r.compte)===String(compte)).sort((a,b)=>Number(a.id||0)-Number(b.id||0));
+  let tot_d=0, tot_c=0;
+  rows.forEach(r=>{ tot_d+=Number(r.debit||0); tot_c+=Number(r.credit||0); });
+  let capital=0;
+  if(String(compte)==='101000'){ const s=getList('societe')[0]; capital=Number(s&&s.capital||0); }
+  if(String(compte)==='101000' && capital){
+    tot_c+=capital;
+    rows.push({date_ecriture:today(),journal:'AS',numero:'CAPITAL',libelle:'Capital social (société)',debit:0,credit:capital});
+  }
+  const solde=tot_d-tot_c;
+  v.innerHTML=`
+    <div class="panel">
+      <div class="row" style="align-items:end">
+        <div class="field"><label>Compte</label>
+          <select id="glCompte">${plan.map(p=>`<option value="${esc(p.numero)}" ${String(p.numero)===String(compte)?'selected':''}>${esc(p.numero)} - ${esc(p.libelle)}</option>`).join('')}</select>
+        </div>
+        <button class="btn primary" id="btnGlAfficher">Afficher</button>
+        <div class="muted" style="margin-left:auto">Solde: <b>${fmt(solde)} DT</b> (Débit: ${fmt(tot_d)} / Crédit: ${fmt(tot_c)})</div>
+      </div>
+      <div class="table-wrap" style="margin-top:12px">
+        <table><thead><tr><th>Date</th><th>Journal</th><th>N° Pièce</th><th>Libellé</th><th>Débit</th><th>Crédit</th></tr></thead>
+        <tbody>${rows.map(r=>`<tr><td>${esc(r.date_ecriture)}</td><td>${esc(r.journal)}</td><td>${esc(r.numero)}</td><td>${esc(r.libelle)}</td><td>${fmt(r.debit)}</td><td>${fmt(r.credit)}</td></tr>`).join('') || '<tr><td colspan="6" class="muted">Aucune écriture</td></tr>'}</tbody></table>
+      </div>
+    </div>`;
+  $('btnGlAfficher').onclick=()=>{ grandLivreCompte=$('glCompte').value; render(); };
+}
+
+function renderBilan(v){
+  const group={};
+  getList('ecritures').forEach(r=>{
+    const c=String(r.compte||'');
+    if(!group[c]) group[c]={compte:c,libelle:'',debit:0,credit:0};
+    group[c].debit+=Number(r.debit||0); group[c].credit+=Number(r.credit||0);
+    if(r.libelle) group[c].libelle=r.libelle;
+  });
+  const plan=getList('plan_comptable');
+  Object.values(group).forEach(g=>{
+    const p=plan.find(x=>String(x.numero)===g.compte);
+    if(p && p.libelle) g.libelle=p.libelle;
+  });
+  const rows=Object.values(group).sort((a,b)=>a.compte.localeCompare(b.compte));
+  let produits=0, charges=0;
+  rows.forEach(g=>{
+    if(g.compte.startsWith('7')) produits+=g.credit-g.debit;
+    else if(g.compte.startsWith('6')) charges+=g.debit-g.credit;
+  });
+  const resultat=produits-charges;
+  v.innerHTML=`
+    <div class="cards">
+      <div class="card"><div class="label">Total produits (classe 7)</div><div class="value">${fmt(produits)} DT</div></div>
+      <div class="card"><div class="label">Total charges (classe 6)</div><div class="value">${fmt(charges)} DT</div></div>
+      <div class="card"><div class="label">Résultat de l'exercice</div><div class="value">${fmt(resultat)} DT</div></div>
+      <div class="card"><div class="label">Conclusion</div><div class="value">${resultat>=0?'Bénéfice':'Perte'}</div></div>
+    </div>
+    <div class="panel"><h2>Synthèse par compte</h2>
+      <div class="table-wrap"><table><thead><tr><th>Compte</th><th>Libellé</th><th>Débit</th><th>Crédit</th><th>Solde</th></tr></thead>
+      <tbody>${rows.map(g=>`<tr><td>${esc(g.compte)}</td><td>${esc(g.libelle)}</td><td>${fmt(g.debit)}</td><td>${fmt(g.credit)}</td><td>${fmt(g.debit-g.credit)}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">Aucune écriture</td></tr>'}</tbody></table></div>
+    </div>`;
+}
+
+function renderModule(v, mod){
+  const table = mod.table;
+  const meta = TABLE_META[table] || {title:table, cols:[]};
+  const list = getList(table);
+  const q = filterText.toLowerCase();
+  const filtered = q ? list.filter(r => JSON.stringify(r).toLowerCase().includes(q)) : list;
+  const cols = meta.cols.length ? meta.cols : Object.keys(list[0]||{id:1}).filter(k=>k!=='id').slice(0,8);
+  const isFactureV = table==='factures_vente';
+  const isFactureA = table==='factures_achat';
+  const isDevis = table==='devis';
+
+  let html = `
+    <div class="panel">
+      <div class="row" style="justify-content:space-between;align-items:center">
+        <h2 style="margin:0">${esc(meta.title)}</h2>
+        <div class="row" style="flex:0 0 auto">
+          ${meta.search?`<input id="searchBox" placeholder="Recherche..." value="${esc(filterText)}" style="min-width:220px">`:''}
+          ${mod.single && list.length ? '' : `<button class="btn primary" id="btnNew">+ Nouveau</button>`}
+          ${table==='declarations_tva'?`<button class="btn primary" id="btnTvaCalc">Calculer TVA</button>`:''}
+          ${table==='societe'?`<button class="btn" id="btnRandSoc">Aléatoire</button>`:''}
+          ${table==='bulletins_paie'?`<button class="btn" id="btnIrpp">Calcul IRPP / CNSS</button>`:''}
+        </div>
+      </div>
+      <div class="table-wrap" style="margin-top:12px">
+        <table><thead><tr>${cols.map(c=>`<th>${esc(labelCol(c))}</th>`).join('')}<th>Actions</th></tr></thead>
+        <tbody>
+          ${filtered.map(r=>`<tr>
+            ${cols.map(c=>`<td>${renderCell(table,c,r)}</td>`).join('')}
+            <td style="white-space:nowrap">
+              <button class="btn" data-edit="${esc(r.id)}">Éditer</button>
+              ${(isFactureV||isFactureA)?`<button class="btn success" data-pay="${esc(r.id)}">Payée</button>`:''}
+              ${isFactureV?`<button class="btn" data-pdf="${esc(r.id)}">PDF</button>`:''}
+              ${isDevis?`<button class="btn success" data-transform="${esc(r.id)}">Transformer</button>`:''}
+              ${table==='notes_frais'?`<button class="btn success" data-remb="${esc(r.id)}">Rembourser</button>`:''}
+              <button class="btn danger" data-del="${esc(r.id)}">Suppr.</button>
+            </td>
+          </tr>`).join('') || `<tr><td colspan="${cols.length+1}" class="muted">Aucun enregistrement</td></tr>`}
+        </tbody></table>
+      </div>
+    </div>`;
+
+  html += renderForm(table, meta, isFactureV, isFactureA, isDevis);
+  v.innerHTML = html;
+
+  if($('searchBox')) $('searchBox').addEventListener('input', e=>{ filterText=e.target.value; render(); $('searchBox').focus(); });
+  const btnNew=$('btnNew'); if(btnNew) btnNew.onclick=()=>{ editingId=null; render(); window.scrollTo({top:document.body.scrollHeight,behavior:'smooth'}); };
+  v.querySelectorAll('[data-edit]').forEach(b=>b.onclick=()=>{ editingId=b.dataset.edit; render(); window.scrollTo({top:document.body.scrollHeight,behavior:'smooth'}); });
+  v.querySelectorAll('[data-del]').forEach(b=>b.onclick=()=>{ deleteRow(table, b.dataset.del); });
+  v.querySelectorAll('[data-pay]').forEach(b=>b.onclick=()=>{ markPaid(table, b.dataset.pay); });
+  v.querySelectorAll('[data-pdf]').forEach(b=>b.onclick=()=>{ genererFactureFiscalisee(b.dataset.pdf); });
+  v.querySelectorAll('[data-transform]').forEach(b=>b.onclick=()=>{ transformerDevis(b.dataset.transform); });
+  v.querySelectorAll('[data-remb]').forEach(b=>b.onclick=()=>{ rembourserNote(b.dataset.remb); });
+  if($('btnTvaCalc')) $('btnTvaCalc').onclick=calculTva;
+  if($('btnRandSoc')) $('btnRandSoc').onclick=remplirAleatoireSociete;
+  if($('btnIrpp')) $('btnIrpp').onclick=calculerIrppCnss;
+  bindForm(table, isFactureV, isFactureA, isDevis);
+}
+
+function labelCol(c){
+  const map={client_id:'Client',fournisseur_id:'Fournisseur',compte_id:'Compte',salaried_id:'Salarié',salarie_id:'Salarié',
+    date_facture:'Date',date_echeance:'Échéance',date_devis:'Date',date_ecriture:'Date',date_mouvement:'Date',
+    date_paiement:'Paiement',numero:'N°',ht:'HT',ttc:'TTC',tva:'TVA',libelle:'Libellé',nom:'Nom',code:'Code',
+    telephone:'Téléphone',email:'Email',adresse:'Adresse',ville:'Ville',statut:'Statut',objet:'Objet',
+    solde:'Solde',debit:'Débit',credit:'Crédit',compte:'Compte',journal:'Journal',piece:'Pièce',
+    salaire_brut:'Brut',net_a_payer:'Net à payer',charges_salariales:'Charges sal.',date_entree:'Entrée',
+    valeur_acquisition:'Valeur',duree_annees:'Durée (ans)',valeur_nette:'Valeur nette',rapprochement:'Rapprochement',
+    date_acquisition:'Acquisition',compte_immobilisation:'Compte immo',
+    periode:'Période',date_limite:'Date limite',tva_collectee:'TVA collectée',tva_deductible:'TVA déductible',
+    tva_a_payer:'TVA à payer',credit_tva:'Crédit TVA',autoliquidation:'Autoliquidation',
+    exercice:'Exercice',resultat_comptable:'Résultat comptable',redressement:'Redressement',
+    produits_extras:'Produits extras',charges_indedudibles:'Charges non déductibles',
+    benefit_imposable:'Bénéfice imposable',taux_applique:'Taux appliqué (%)',impot_net:'Impôt net',
+    statut_declaré:'Statut déclaration',tcl_a_payer:'TCL à payer',numero_piece:'N° pièce',
+    employe:'Employé',date_frais:'Date frais',categorie:'Catégorie',justif:'Justificatif',
+    date_remboursement:'Remboursement',type:'Type'};
+  return map[c] || c.replace(/_/g,' ').replace(/\b\w/g,m=>m.toUpperCase());
+}
+
+function renderCell(table,c,r){
+  if(c==='client_id') return esc(nameOf('clients', r[c],'nom') || r[c] || '');
+  if(c==='fournisseur_id') return esc(nameOf('fournisseurs', r[c],'nom') || r[c] || '');
+  if(c==='compte_id') return esc(nameOf('comptes_bancaires', r[c],'nom') || r[c] || '');
+  if(c==='salaried_id' || c==='salarie_id') { const s=getById('salaries', r[c]); return esc(s?((s.nom||'')+' '+(s.prenom||'')).trim(): (r[c]||'')); }
+  if(c==='statut' || c==='statut_declaré') return pill(r[c]);
+  if(['ht','ttc','tva','solde','debit','credit','salaire_brut','net_a_payer','charges_salariales','valeur_acquisition','valeur_nette','rs_montant','ras_montant',
+      'tva_collectee','tva_deductible','tva_a_payer','credit_tva','resultat_comptable','redressement','produits_extras','charges_indedudibles','benefit_imposable','taux_applique','impot_net',
+      'montant_ht','montant_ttc','tcl_a_payer','ca_ttc'].includes(c)) return fmt(r[c]);
+  return esc(r[c] ?? '');
+}
+
+const SCHEMAS = {
+  clients:['code','nom','contact','siret','adresse','cp','ville','pays','telephone','email','tva_intra','mode_paiement','rib','conditions','notes','date_creation'],
+  fournisseurs:['code','nom','contact','siret','adresse','cp','ville','pays','telephone','email','tva_intra','rib','conditions','notes','date_creation'],
+  societe:['nom','siret','adresse','code_postal','ville','telephone','email','rcs','ape','tva_intra','capital','forme_juridique','date_creation','exercice_debut','exercice_fin'],
+  factures_vente:['numero','client_id','date_facture','date_echeance','objet','tva_taux','remise','ht','tva','ttc','droits_timbre','statut','mode_paiement','date_paiement','notes','rs_applique','rs_montant'],
+  factures_achat:['numero','fournisseur_id','date_facture','date_echeance','objet','ht','tva','ttc','statut','mode_paiement','date_paiement','notes','ras_applique','ras_montant','rs_applique','rs_montant'],
+  devis:['numero','client_id','date_devis','validite','objet','ht','tva','ttc','statut','notes'],
+  ecritures:['journal','date_ecriture','numero','compte','libelle','debit','credit','piece'],
+  plan_comptable:['numero','libelle','classe','type'],
+  comptes_bancaires:['nom','banque','iban','bic','solde'],
+  mouvements_bancaires:['compte_id','date_mouvement','libelle','debit','credit','solde','rapprochement'],
+  salaries:['matricule','nom','prenom','poste','salaire_brut','date_entree','date_sortie','type_contrat'],
+  bulletins_paie:['salaried_id','salarie_id','mois','annee','salaire_brut','charges_salariales','net_a_payer','date_paiement'],
+  immobilisations:['libelle','compte_immobilisation','date_acquisition','valeur_acquisition','duree_annees','valeur_nette'],
+  journaux:['code','libelle','type'],
+  declarations_tva:['periode','date_limite','tva_collectee','tva_deductible','tva_a_payer','credit_tva','statut','date_paiement','autoliquidation'],
+  declarations_is:['periode','exercice','resultat_comptable','redressement','produits_extras','charges_indedudibles','benefit_imposable','taux_applique','impot_net','statut'],
+  declarations_dps:['periode','fournisseur_id','montant_ht','tva','montant_ttc','date_paiement','statut_declaré'],
+  declarations_tcl:['periode','ca_ttc','tcl_a_payer','date_limite','statut','date_paiement','numero_piece'],
+  notes_frais:['employe','date_frais','categorie','libelle','montant_ht','tva','ttc','justif','statut','date_remboursement'],
+};
+function defaultRow(table){
+  const samples = getList(table);
+  const base = {};
+  const cols = SCHEMAS[table] || (samples[0] ? Object.keys(samples[0]).filter(k=>k!=='id') : []);
+  cols.forEach(k=> base[k]='');
+  if(samples[0]) Object.keys(samples[0]).forEach(k=>{ if(k!=='id' && !(k in base)) base[k]=''; });
+  if(table==='factures_vente') Object.assign(base,{date_facture:today(),date_echeance:today(),statut:'Non payée',tva_taux:'19',remise:'0',ht:'0',tva:'0',ttc:'0',droits_timbre:'1',rs_applique:'0',rs_montant:'0'});
+  if(table==='factures_achat') Object.assign(base,{date_facture:today(),date_echeance:today(),statut:'Non payée',ht:'0',tva:'0',ttc:'0',mode_paiement:'Virement',ras_applique:'0',ras_montant:'0',rs_applique:'0',rs_montant:'0'});
+  if(table==='ecritures') Object.assign(base,{date_ecriture:today(),debit:'0',credit:'0',journal:'OD'});
+  if(table==='mouvements_bancaires') Object.assign(base,{date_mouvement:today(),debit:'0',credit:'0',solde:'0'});
+  if(table==='devis') Object.assign(base,{date_devis:today(),statut:'Brouillon',ht:'0',tva:'0',ttc:'0'});
+  if(table==='clients' || table==='fournisseurs') Object.assign(base,{date_creation:today()});
+  return base;
+}
+
+function renderForm(table, meta, isFactureV, isFactureA, isDevis){
+  const list=getList(table);
+  const row = editingId ? clone(getById(table, editingId) || defaultRow(table)) : defaultRow(table);
+  const title = editingId ? 'Modifier' : (getList(table).length===0 && (TABLE_META[table]?.single) ? 'Créer' : 'Nouveau');
+  const cols = Object.keys(row).filter(k=>k!=='id');
+  // champs spéciaux
+  function field(c){
+    const val = row[c] ?? '';
+    if(c==='client_id') return selectField(c,'Client', getList('clients'), val, r=>r.nom||r.code||r.id);
+    if(c==='fournisseur_id') return selectField(c,'Fournisseur', getList('fournisseurs'), val, r=>r.nom||r.code||r.id);
+    if(c==='compte_id') return selectField(c,'Compte bancaire', getList('comptes_bancaires'), val, r=>r.nom||r.id);
+    if(c==='salaried_id' || c==='salarie_id') return selectField(c,'Salarié', getList('salaries'), val, r=>((r.nom||'')+' '+(r.prenom||'')).trim()||r.matricule||r.id);
+    if(c==='statut') return selectOptions(c,'Statut', ['Brouillon','Non payée','Payée','Payé','En retard','Annulée','Déclarée','En attente'], val);
+    if(c==='statut_declaré') return selectOptions(c,'Statut déclaration', ['Déclarée','Non déclarée','Payée','En attente'], val);
+    if(c==='mode_paiement') return selectOptions(c,'Mode de paiement', ['Virement','Espèces','Chèque','Carte','Prélèvement','Traite'], val);
+    if(c==='journal') return selectOptions(c,'Journal', ['VE','AC','BQ','OD','CA','PA'], val);
+    if(c==='type' && table==='journaux') return selectOptions(c,'Type', ['Vente','Achat','Banque','OD','Caisse','Paie'], val);
+    if(c==='categorie') return selectOptions(c,'Catégorie', ['Transport','Repas','Hébergement','Fournitures','Autre'], val);
+    if(c==='notes' || c==='objet' || c==='libelle' && table==='ecritures') return `<div class="field" style="min-width:260px"><label>${esc(labelCol(c))}</label><textarea id="f_${esc(c)}">${esc(val)}</textarea></div>`;
+    const type = (c.startsWith('date')||c==='validite') ? 'date' : (['ht','ttc','tva','debit','credit','solde','quantite','prix_unitaire','montant_ht','salaire_brut','net_a_payer','charges_salariales','valeur_acquisition','duree_annees','capital','rs_montant','ras_montant','tva_taux','remise','droits_timbre','cnss','charges_patronales','net_imposable','cn',
+      'tva_collectee','tva_deductible','tva_a_payer','credit_tva','resultat_comptable','redressement','produits_extras','charges_indedudibles','benefit_imposable','taux_applique','impot_net',
+      'montant_ht','montant_ttc','tcl_a_payer','ca_ttc'].includes(c) ? 'number':'text');
+    return `<div class="field"><label>${esc(labelCol(c))}</label><input id="f_${esc(c)}" type="${type}" step="any" value="${esc(val)}"></div>`;
+  }
+
+  let linesHtml = '';
+  if(isFactureV || isFactureA || isDevis){
+    const lineTable = isFactureV ? 'lignes_facture_vente' : (isFactureA ? 'lignes_facture_achat' : 'lignes_devis');
+    const fk = isFactureV ? 'facture_id' : (isFactureA ? 'facture_id' : 'devis_id');
+    const lines = editingId ? getList(lineTable).filter(l=>String(l[fk])===String(editingId)) : [];
+    linesHtml = `
+      <div class="panel" style="background:var(--panel2);margin-top:10px">
+        <h2>Lignes</h2>
+        <div class="table-wrap"><table><thead><tr><th>Désignation</th><th>Qté</th><th>PU HT</th><th>TVA %</th><th>Total HT</th>${editingId?'<th></th>':''}</tr></thead>
+        <tbody>
+          ${lines.map(l=>`<tr><td>${esc(l.designation)}</td><td>${fmt(l.quantite)}</td><td>${fmt(l.prix_unitaire)}</td><td>${fmt(l.tva_taux)}</td><td>${fmt(l.montant_ht)}</td>${editingId?`<td><button class="btn danger" data-delline="${esc(l.id)}" data-ltable="${lineTable}">X</button></td>`:''}</tr>`).join('') || '<tr><td colspan="6" class="muted">Aucune ligne (enregistrer la facture puis ajouter des lignes)</td></tr>'}
+        </tbody></table></div>
+        ${editingId?`
+        <div class="row" style="margin-top:10px">
+          <div class="field"><label>Désignation</label><input id="l_designation"></div>
+          <div class="field" style="max-width:110px"><label>Qté</label><input id="l_quantite" type="number" step="any" value="1"></div>
+          <div class="field" style="max-width:140px"><label>PU HT</label><input id="l_prix_unitaire" type="number" step="any" value="0"></div>
+          <div class="field" style="max-width:110px"><label>TVA %</label><input id="l_tva_taux" type="number" step="any" value="19"></div>
+          <div class="field" style="max-width:140px"><label>&nbsp;</label><button class="btn" id="btnAddLine">+ Ajouter ligne</button></div>
+        </div>`:`<div class="muted small" style="margin-top:8px">Enregistrez d'abord la facture pour ajouter des lignes.</div>`}
+      </div>`;
+  }
+
+  return `
+    <div class="panel">
+      <h2>${title} — ${esc(meta.title||table)}</h2>
+      <div class="row">${cols.map(field).join('')}</div>
+      ${linesHtml}
+      <div class="actions">
+        <button class="btn primary" id="btnSave">Enregistrer</button>
+        <button class="btn" id="btnClear">Effacer / Nouveau</button>
+        ${editingId?`<button class="btn danger" id="btnDelete">Supprimer</button>`:''}
+      </div>
+      <div class="muted small" style="margin-top:8px">Les modifications sont enregistrées dans ce navigateur (localStorage) et initialisées depuis les données copiées.</div>
+    </div>`;
+}
+
+function selectField(c,label,items,val,labelFn){
+  return `<div class="field"><label>${esc(label)}</label><select id="f_${esc(c)}"><option value="">--</option>${items.map(it=>`<option value="${esc(it.id)}" ${String(it.id)===String(val)?'selected':''}>${esc(labelFn(it))}</option>`).join('')}</select></div>`;
+}
+function selectOptions(c,label,options,val){
+  return `<div class="field"><label>${esc(label)}</label><select id="f_${esc(c)}"><option value="">--</option>${options.map(o=>`<option value="${esc(o)}" ${String(o)===String(val)?'selected':''}>${esc(o)}</option>`).join('')}</select></div>`;
+}
+
+function exportCsvTable(table, cols, filename){
+  const rows=getList(table);
+  const lines=[cols.join(';')];
+  rows.forEach(r=>lines.push(cols.map(c=>String(r[c]??'').replace(/;/g,' ').replace(/\r?\n/g,' ')).join(';')));
+  downloadText(filename, '\ufeff'+lines.join('\r\n'), 'text/csv;charset=utf-8');
+  showMsg('Export terminé : '+filename);
+}
+
+function renderParametres(v){
+  v.innerHTML=`
+    <div class="panel"><h2>Sauvegarde & Export</h2>
+      <div class="muted small" style="margin-bottom:12px">Données enregistrées dans ce navigateur (localStorage), initialisées depuis donnees/db.json.</div>
+      <div class="actions">
+        <button class="btn" id="pBackup">Sauvegarder la base (JSON)</button>
+        <button class="btn" id="pExpEcr">Exporter les écritures (CSV)</button>
+        <button class="btn" id="pExpFv">Exporter les factures de vente (CSV)</button>
+        <button class="btn" id="pExpCl">Exporter les clients (CSV)</button>
+        <button class="btn" id="pExpTva">Exporter les déclarations TVA (CSV)</button>
+        <button class="btn danger" id="pReset">Réinitialiser les données</button>
+      </div>
+    </div>`;
+  $('pBackup').onclick=()=>$('btnExport').click();
+  $('pExpEcr').onclick=()=>exportCsvTable('ecritures',['journal','date_ecriture','numero','compte','libelle','debit','credit','piece'],'ecritures.csv');
+  $('pExpFv').onclick=()=>exportCsvTable('factures_vente',['numero','date_facture','objet','ht','tva','droits_timbre','ttc','statut'],'factures_vente.csv');
+  $('pExpCl').onclick=()=>exportCsvTable('clients',['code','nom','contact','ville','telephone','email'],'clients.csv');
+  $('pExpTva').onclick=()=>exportCsvTable('declarations_tva',['periode','date_limite','tva_collectee','tva_deductible','tva_a_payer','credit_tva','statut'],'declarations_tva.csv');
+  $('pReset').onclick=()=>$('btnReset').click();
+}
+
+function bindForm(table, isFactureV, isFactureA, isDevis){
+  const save=$('btnSave'); if(save) save.onclick=()=>saveForm(table,isFactureV,isFactureA,isDevis);
+  const clear=$('btnClear'); if(clear) clear.onclick=()=>{ editingId=null; render(); };
+  const del=$('btnDelete'); if(del) del.onclick=()=>{ if(editingId) deleteRow(table, editingId); };
+  const addLine=$('btnAddLine'); if(addLine) addLine.onclick=()=>addLineToFacture(table,isFactureV,isFactureA,isDevis);
+  document.querySelectorAll('[data-delline]').forEach(b=>b.onclick=()=>{
+    const lt=b.dataset.ltable; const id=b.dataset.delline;
+    DB[lt]=getList(lt).filter(x=>String(x.id)!==String(id));
+    saveDB(); if(isFactureV||isFactureA||isDevis) recalcFacture(table, editingId, isFactureV,isFactureA,isDevis);
+    render();
+  });
+  // recalcul auto
+  ['f_tva_taux','f_remise','f_droits_timbre','f_rs_applique','f_rs_montant','f_ras_applique','f_ras_montant'].forEach(id=>{
+    const el=$(id); if(el) el.addEventListener('input', ()=>{ if(editingId) recalcFacture(table,editingId,isFactureV,isFactureA,isDevis,true); });
+  });
+}
+
+function readForm(table){
+  const list=getList(table);
+  const row = editingId ? clone(getById(table,editingId)||{}) : defaultRow(table);
+  Object.keys(row).forEach(k=>{
+    if(k==='id') return;
+    const el=$('f_'+k); if(el) row[k]=el.value;
+  });
+  // include any displayed inputs not in row
+  document.querySelectorAll('[id^="f_"]').forEach(el=>{
+    const k=el.id.slice(2); if(k!=='id') row[k]=el.value;
+  });
+  if(!row.id) row.id = editingId || uid(list);
+  return row;
+}
+
+function saveForm(table,isFactureV,isFactureA,isDevis){
+  const row = readForm(table);
+  // auto numero
+  if(!row.numero && (table==='factures_vente'||table==='factures_achat'||table==='devis')){
+    const prefix = table==='factures_vente'?'FV':(table==='factures_achat'?'FA':'DV');
+    const year = (row.date_facture||row.date_devis||today()).slice(0,4);
+    const n = getList(table).length + 1;
+    row.numero = prefix + '-' + year + '-' + String(n).padStart(4,'0');
+  }
+  const list=getList(table);
+  const idx=list.findIndex(r=>String(r.id)===String(row.id));
+  if(idx>=0) list[idx]=Object.assign({}, list[idx], row); else list.push(row);
+  DB[table]=list;
+  // recalcul totaux facture
+  if(isFactureV||isFactureA||isDevis) recalcFacture(table, row.id, isFactureV,isFactureA,isDevis,false);
+  const saved=getById(table,row.id);
+  if(idx<0){
+    if(isFactureV){
+      const ne='VE-'+saved.numero, ht=Number(saved.ht||0), tva=Number(saved.tva||0), dr=Number(saved.droits_timbre||0), ttc=Number(saved.ttc||0);
+      addEcriture('VE',saved.date_facture||today(),ne,'411000','Facture '+saved.numero,ttc,0,saved.numero);
+      addEcriture('VE',saved.date_facture||today(),ne,'706000','Facture '+saved.numero,0,ht,saved.numero);
+      if(tva>0) addEcriture('VE',saved.date_facture||today(),ne,'445710','TVA facture '+saved.numero,0,tva,saved.numero);
+      if(dr>0) addEcriture('VE',saved.date_facture||today(),ne,'448700','Timbre facture '+saved.numero,0,dr,saved.numero);
+    } else if(isFactureA){
+      const ne='AC-'+saved.numero, ht=Number(saved.ht||0), tva=Number(saved.tva||0), ttc=Number(saved.ttc||0), rs=Number(saved.rs_montant||0);
+      const net=+(ttc-rs).toFixed(3);
+      addEcriture('AC',saved.date_facture||today(),ne,'606000','Facture '+saved.numero,ht,0,saved.numero);
+      if(tva>0) addEcriture('AC',saved.date_facture||today(),ne,'445660','TVA déductible '+saved.numero,tva,0,saved.numero);
+      addEcriture('AC',saved.date_facture||today(),ne,'401000','Facture '+saved.numero,0,net,saved.numero);
+      if(rs>0) addEcriture('AC',saved.date_facture||today(),ne,'425600','RS facture '+saved.numero,0,rs,saved.numero);
+    } else if(table==='bulletins_paie'){
+      applyPaieCalc(saved);
+      const sid=saved.salaried_id||saved.salarie_id||'0';
+      const ne='PA-'+(saved.annee||today().slice(0,4))+(saved.mois||today().slice(5,7))+'-'+sid;
+      const date=(saved.annee||today().slice(0,4))+'-'+(saved.mois||today().slice(5,7))+'-28';
+      const brut=Number(saved.salaire_brut||saved.brut||0), cs=Number(saved.charges_salariales||0);
+      const cp=Number(saved.charges_patronales||0), net=Number(saved.net_a_payer||0);
+      addEcriture('PA',date,ne,'641000','Salaire '+saved.mois+'/'+saved.annee,brut,0,ne);
+      addEcriture('PA',date,ne,'421000','Net à payer '+saved.mois+'/'+saved.annee,0,net,ne);
+      addEcriture('PA',date,ne,'431000','Charges sociales '+saved.mois+'/'+saved.annee,0,cs,ne);
+      addEcriture('PA',date,ne,'645000','Charges patronales '+saved.mois+'/'+saved.annee,cp,0,ne);
+      addEcriture('PA',date,ne,'431000','CNSS patronale '+saved.mois+'/'+saved.annee,0,cp,ne);
+    }
+  }
+  if(table==='bulletins_paie') applyPaieCalc(saved);
+  saveDB();
+  editingId = row.id;
+  render();
+  showMsg('Enregistré.');
+}
+
+function deleteRow(table, id){
+  if(!confirm('Supprimer cet enregistrement ?')) return;
+  DB[table]=getList(table).filter(r=>String(r.id)!==String(id));
+  // supprimer lignes liées
+  if(table==='factures_vente') DB['lignes_facture_vente']=getList('lignes_facture_vente').filter(l=>String(l.facture_id)!==String(id));
+  if(table==='factures_achat') DB['lignes_facture_achat']=getList('lignes_facture_achat').filter(l=>String(l.facture_id)!==String(id));
+  if(table==='devis') DB['lignes_devis']=getList('lignes_devis').filter(l=>String(l.devis_id)!==String(id));
+  if(String(editingId)===String(id)) editingId=null;
+  saveDB(); render();
+}
+
+function markPaid(table,id){
+  const r=getById(table,id); if(!r) return;
+  r.statut = 'Payée';
+  if('date_paiement' in r) r.date_paiement = today();
+  const ttc=Number(r.ttc||0), rs=Number(r.rs_montant||0), net=+(ttc-rs).toFixed(3);
+  const ne='BQ-REG-'+(r.numero||id), date=r.date_facture||today();
+  if(table==='factures_vente'){
+    addEcriture('BQ',date,ne,'512000','Règlement '+r.numero,net,0,r.numero);
+    addEcriture('BQ',date,ne,'411000','Lettrage '+r.numero,0,ttc,r.numero);
+    if(rs>0) addEcriture('BQ',date,ne,'425600','RS sur facture '+r.numero,rs,0,r.numero);
+  } else if(table==='factures_achat'){
+    addEcriture('BQ',date,ne,'401000','Paiement '+r.numero,net,0,r.numero);
+    addEcriture('BQ',date,ne,'512000','Règlement '+r.numero,0,net,r.numero);
+  }
+  saveDB(); render();
+}
+
+function addLineToFacture(table,isFactureV,isFactureA,isDevis){
+  if(!editingId){ alert("Enregistrez d'abord la facture."); return; }
+  const lineTable = isFactureV ? 'lignes_facture_vente' : (isFactureA ? 'lignes_facture_achat' : 'lignes_devis');
+  const fk = isFactureV ? 'facture_id' : (isFactureA ? 'facture_id' : 'devis_id');
+  const designation = ($('l_designation').value||'').trim();
+  const q = Number($('l_quantite').value||0);
+  const pu = Number($('l_prix_unitaire').value||0);
+  const tva = Number($('l_tva_taux').value||0);
+  if(!designation){ alert('Désignation obligatoire.'); return; }
+  const line = {id: uid(getList(lineTable)), [fk]: String(editingId), designation, quantite:q, prix_unitaire:pu, tva_taux:tva, montant_ht: +(q*pu).toFixed(2)};
+  getList(lineTable).push(line);
+  saveDB();
+  recalcFacture(table, editingId, isFactureV,isFactureA,isDevis,false);
+  render();
+}
+
+function recalcFacture(table, id, isFactureV,isFactureA,isDevis, onlyPreview){
+  const r=getById(table,id); if(!r) return;
+  const lineTable = isFactureV ? 'lignes_facture_vente' : (isFactureA ? 'lignes_facture_achat' : 'lignes_devis');
+  const fk = isFactureV ? 'facture_id' : (isFactureA ? 'facture_id' : 'devis_id');
+  const lines = getList(lineTable).filter(l=>String(l[fk])===String(id));
+  let ht = 0, tva=0;
+  lines.forEach(l=>{ const lht=Number(l.montant_ht|| (Number(l.quantite)*Number(l.prix_unitaire)) || 0); ht+=lht; tva += lht * Number(l.tva_taux||0)/100; });
+  // si pas de lignes, garder valeurs saisies
+  if(lines.length===0){ ht = Number(($('f_ht')&&$('f_ht').value)||r.ht||0); tva = Number(($('f_tva')&&$('f_tva').value)||r.tva||0); }
+  const remise = Number(($('f_remise')&&$('f_remise').value)||r.remise||0);
+  ht = ht - remise;
+  let ttc = ht + tva;
+  if(isFactureV){ const timbre = Number(($('f_droits_timbre')&&$('f_droits_timbre').value)||r.droits_timbre||0); ttc += timbre; }
+  r.ht = +ht.toFixed(2); r.tva = +tva.toFixed(2); r.ttc = +ttc.toFixed(2);
+  if($('f_ht')) $('f_ht').value = r.ht;
+  if($('f_tva')) $('f_tva').value = r.tva;
+  if($('f_ttc')) $('f_ttc').value = r.ttc;
+  if(!onlyPreview) saveDB();
+}
+
+function showMsg(msg){
+  const t=$('pageSub'); const old=t.textContent; t.textContent=msg; setTimeout(()=>{ if($('pageSub').textContent===msg) t.textContent=old; },1500);
+}
+
+function addEcriture(journal, date, numero, compte, libelle, debit, credit, piece){
+  getList('ecritures').push({id:uid(getList('ecritures')),journal,date_ecriture:date,numero,compte,libelle,debit,credit,piece});
+}
+
+function calculTva(){
+  const periode = ($('f_periode') && $('f_periode').value) || (today().slice(0,7));
+  const coll = getList('factures_vente').filter(r=>String(r.date_facture||'').startsWith(periode))
+                 .reduce((s,r)=>s+Number(r.tva||0),0);
+  const ded = getList('factures_achat').filter(r=>String(r.date_facture||'').startsWith(periode))
+                 .reduce((s,r)=>s+Number(r.tva||0),0);
+  const diff = +(coll-ded).toFixed(3);
+  const aPayer = diff>0 ? diff : 0;
+  const credit = diff<0 ? -diff : 0;
+  const limite = periode+'-28';
+  const ne = 'OD-TVA-'+periode;
+  addEcriture('OD',limite,ne,'445710','TVA collectée '+periode,+coll.toFixed(3),0,ne);
+  addEcriture('OD',limite,ne,'445660','TVA déductible '+periode,0,+ded.toFixed(3),ne);
+  if(aPayer>0) addEcriture('OD',limite,ne,'445000','TVA à payer '+periode,0,aPayer,ne);
+  if(credit>0) addEcriture('OD',limite,ne,'445000','Crédit TVA '+periode,credit,0,ne);
+  const list=getList('declarations_tva');
+  const ex=list.find(r=>String(r.periode)===periode);
+  const row=ex || {id:uid(list)};
+  Object.assign(row,{periode,date_limite:limite,tva_collectee:coll,tva_deductible:ded,tva_a_payer:aPayer,credit_tva:credit,statut:'Déclarée',date_paiement:''});
+  if(!ex) list.push(row);
+  saveDB(); editingId=row.id; render();
+  showMsg('TVA '+periode+' : collectée '+fmt(coll)+', déductible '+fmt(ded)+', à payer '+fmt(aPayer)+', crédit '+fmt(credit));
+}
+
+function transformerDevis(id){
+  const d=getById('devis',id); if(!d) return;
+  if(d.statut && d.statut!=='En attente'){ alert('Devis déjà traité.'); return; }
+  const list=getList('factures_vente');
+  const num='FV-'+today().slice(0,4)+'-'+String(list.length+1).padStart(4,'0');
+  const fid=uid(list);
+  const row={id:fid,numero:num,client_id:d.client_id,date_facture:today(),date_echeance:today(),
+    objet:'[Devis '+(d.numero||'')+'] '+(d.objet||''),ht:d.ht||0,tva:d.tva||0,ttc:d.ttc||0,
+    droits_timbre:0,statut:'En attente',mode_paiement:'Virement',date_paiement:'',notes:'Devis '+(d.numero||'')};
+  list.push(row);
+  getList('lignes_devis').filter(l=>String(l.devis_id)===String(id)).forEach(l=>{
+    const c=clone(l); c.id=uid(getList('lignes_facture_vente')); c.facture_id=String(fid); delete c.devis_id;
+    getList('lignes_facture_vente').push(c);
+  });
+  const ne='VE-'+num;
+  addEcriture('VE',d.date_devis||today(),ne,'411000','Facture '+num,Number(d.ttc||0),0,num);
+  addEcriture('VE',d.date_devis||today(),ne,'706000','Facture '+num,0,Number(d.ht||0),num);
+  if(Number(d.tva||0)>0) addEcriture('VE',d.date_devis||today(),ne,'445710','TVA '+num,0,Number(d.tva||0),num);
+  d.statut='Facturé';
+  saveDB(); render();
+  showMsg('Devis transformé en facture '+num+' !');
+}
+
+function downloadText(filename, text, mime){
+  const blob = new Blob([text], {type:mime});
+  const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download=filename; a.click();
+  URL.revokeObjectURL(a.href);
+}
+
+function rembourserNote(id){
+  const n=getById('notes_frais',id); if(!n) return;
+  if(String(n.statut||'').toLowerCase().includes('rembours')){ alert('Déjà remboursée.'); return; }
+  const ht=Number(n.montant_ht||0), tva=Number(n.tva||0), ttc=Number(n.ttc||(ht+tva).toFixed(3));
+  const date=n.date_frais||today();
+  const ne='CA-NF-'+today().replace(/-/g,'');
+  addEcriture('CA',date,ne,'606000','Frais '+n.employe+' - '+n.libelle,ht,0,n.libelle);
+  if(tva>0) addEcriture('CA',date,ne,'445660','TVA frais '+n.libelle,tva,0,n.libelle);
+  addEcriture('CA',date,ne,'530000','Remboursement '+n.libelle,0,ttc,n.libelle);
+  n.statut='Remboursée'; n.date_remboursement=today();
+  saveDB(); render();
+  showMsg('Note de frais remboursée !');
+}
+
+function applyPaieCalc(b){
+  const brut=Number(b.salaire_brut||b.brut||0);
+  const cnss=+(brut*0.0918).toFixed(2), csg=+(brut*0.0034).toFixed(2);
+  const base=+(brut-cnss-csg).toFixed(2);
+  let irpp=0;
+  if(base>5820){ const r=base-5820; irpp=+(r*0.07+(r>14000?(r-14000)*0.06:0)).toFixed(2); }
+  b.cnss=cnss; b.cn=cnss; b.csg=csg; b.irpp=irpp;
+  b.charges_salariales=+(cnss+csg+irpp).toFixed(2);
+  b.net_imposable=base;
+  b.net=+(base-irpp).toFixed(2);
+  b.net_a_payer=+(base-irpp).toFixed(2);
+  if(b.salarie_id && !b.salaried_id) b.salaried_id=b.salarie_id;
+  if(b.salaried_id && !b.salarie_id) b.salarie_id=b.salaried_id;
+}
+
+function calculerIrppCnss(){
+  const bs=getList('bulletins_paie');
+  bs.forEach(applyPaieCalc);
+  saveDB(); render();
+  showMsg('IRPP / CNSS recalculés sur '+bs.length+' bulletin(s).');
+}
+
+function genererFactureFiscalisee(id){
+  const f=getById('factures_vente',id); if(!f) return;
+  const cl=getById('clients',f.client_id)||{};
+  const soc=getList('societe')[0]||{};
+  const lignes=getList('lignes_facture_vente').filter(l=>String(l.facture_id)===String(id));
+  const w=window.open('','_blank');
+  if(!w){ alert('Autorisez les fenêtres pop-up pour imprimer la facture.'); return; }
+  w.document.write(`<!DOCTYPE html><html lang="fr"><head><meta charset="UTF-8"><title>Facture ${esc(f.numero)}</title>
+    <style>body{font-family:Segoe UI,Arial,sans-serif;margin:30px;color:#111}h1{text-align:center}table{width:100%;border-collapse:collapse;margin:20px 0}th,td{border:1px solid #999;padding:8px;text-align:left}.t{text-align:right;font-weight:bold}</style>
+    </head><body>
+    <div><b>SOCIÉTÉ :</b> ${esc(soc.nom||'')}</div>
+    <div>RC N° : ${esc(soc.rcs||soc.siret||'')} | AI N° : ${esc(soc.ape||'')} | TVA intra : ${esc(soc.tva_intra||'')}</div>
+    <h1>FACTURE N° ${esc(f.numero||'')}</h1>
+    <div><b>Client :</b> ${esc(cl.nom||'')} &nbsp; <b>CIN/RC :</b> ${esc(cl.contact||cl.siret||'N/A')}</div>
+    <table><thead><tr><th>Désignation</th><th>Qté</th><th>PU HT</th><th>TVA %</th><th>Total HT</th></tr></thead>
+    <tbody>${lignes.map(l=>`<tr><td>${esc(l.designation)}</td><td>${esc(l.quantite)}</td><td>${fmt(l.prix_unitaire)}</td><td>${esc(l.tva_taux)}</td><td>${fmt(l.montant_ht)}</td></tr>`).join('') || '<tr><td colspan="5">Aucune ligne</td></tr>'}</tbody></table>
+    <div class="t">Arrêtée la présente facture à la somme de : ${fmt(f.ttc)} DT TTC</div>
+    <div style="margin-top:25px">Date d'émission : ${esc(f.date_facture||'')} | Échéance : ${esc(f.date_echeance||'')}</div>
+    </body></html>`);
+  w.document.close(); w.focus(); w.print();
+}
+
+function remplirAleatoireSociete(){
+  const villes=['Tunis','Sfax','Sousse','Kairouan'];
+  const noms=['SARL Alpha','SA Beta','EURL Gamma','SA Delta'];
+  const pick=a=>a[Math.floor(Math.random()*a.length)];
+  const soc=getList('societe')[0] || {id:uid(getList('societe'))};
+  Object.assign(soc,{
+    nom:pick(noms),forme:pick(['SARL','SA','EURL','SAS']),
+    capital:String(Math.round(10000+Math.random()*490000)),
+    ville:pick(villes),telephone:'+216 '+Math.floor(20+Math.random()*79)+' '+Math.floor(1000000+Math.random()*8999999),
+    email:'contact'+Math.floor(1+Math.random()*99)+'@example.com',
+    date_creation:today(),exercice_debut:today().slice(0,4)+'-01-01',exercice_fin:today().slice(0,4)+'-12-31'
+  });
+  if(!getList('societe').length) getList('societe').push(soc);
+  saveDB(); render();
+  showMsg('Données société aléatoires remplies.');
+}
+
+function printCurrent(){
+  if(currentModule==='mouvements_bancaires'){
+    const rows=getList('mouvements_bancaires').slice().reverse().slice(0,50);
+    const lines=['Date;Compte;Libellé;Débit (DT);Crédit (DT);Solde (DT)'];
+    rows.forEach(r=>{
+      const c=getById('comptes_bancaires', r.compte_id);
+      lines.push([r.date_mouvement||'', c?c.nom:(r.compte_id||''), r.libelle||'',
+        Number(r.debit||0).toFixed(3), Number(r.credit||0).toFixed(3), Number(r.solde||0).toFixed(3)].join(';'));
+    });
+    const d=new Date();
+    const name='mouvements_bancaires_'+d.getFullYear()+String(d.getMonth()+1).padStart(2,'0')+String(d.getDate()).padStart(2,'0')+'.csv';
+    downloadText(name, '\ufeff'+lines.join('\r\n'), 'text/csv;charset=utf-8');
+    showMsg('Mouvements exportés : '+name);
+    return;
+  }
+  if(typeof window.print==='function') window.print();
+  else showMsg('Impression non disponible sur ce navigateur.');
+}
+
+function bindGlobal(){
+  $('btnPrint').onclick = printCurrent;
+  $('btnExport').onclick = ()=>{
+    const blob = new Blob([JSON.stringify(DB,null,2)], {type:'application/json'});
+    const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download='comptabilite_export.json'; a.click();
+    URL.revokeObjectURL(a.href);
+  };
+  $('btnReset').onclick = async ()=>{
+    if(!confirm('Réinitialiser les données locales depuis le fichier db.json ?')) return;
+    localStorage.removeItem(DB_KEY);
+    await loadDB(); editingId=null; filterText=''; render();
+  };
+}
+
+async function init(){
+  await loadDB();
+  bindGlobal();
+  render();
+}
+init();
+</script>
+</body>
+</html>
